@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use OrderPlace, please cite the paper in preferred-citation."
+title: "OrderPlace"
+type: software
+license: MIT
+authors:
+  - family-names: Mo
+    given-names: Shibing
+  - family-names: Liu
+    given-names: Jing
+  - family-names: Xu
+    given-names: Jianchu
+  - family-names: Wu
+    given-names: Ruilin
+preferred-citation:
+  type: article
+  title: "Order Matters: Unveiling the Hidden Impact of Macro Placement Sequences via Proxy-Guided LLM Evolution"
+  authors:
+    - family-names: Mo
+      given-names: Shibing
+    - family-names: Liu
+      given-names: Jing
+    - family-names: Xu
+      given-names: Jianchu
+    - family-names: Wu
+      given-names: Ruilin
+  journal: arXiv
+  year: 2026
+  date-published: 2026-06-08
+  url: "https://arxiv.org/abs/2606.08904"
+  identifiers:
+    - type: other
+      value: "arXiv:2606.08904"

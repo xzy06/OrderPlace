@@ -1,0 +1,19 @@
+{
+  "description": "SHA-256 of research source files before public packaging. Numerical and algorithm changes are outside this release preparation.",
+  "original_source_directory": "LLM_based_generator",
+  "original_sha256": {
+    "run_evolution.py": "b4c32ecbca6555a84ed3bf13416701a8025c6dfc92f4e5e87c2d4f6bf4af3452",
+    "evolutionary_search.py": "8eacbd5fb08e7748e6558d01e75e4a4b10c57f51116448297c5479f8ac61724b",
+    "order_generator.py": "114f36f244740ed1b2f02118798ebc372025964605fb02ffee0fb4de0f51df0d",
+    "evaluate_unified.py": "a62a4e10bac0c295b523aeac772b73d185491351fd7d3bfc349a19bd36c9d2f3",
+    "greedy_placer_unified.py": "f4e0b3c88c737d52954cb36329ca0a9a715fb914c13d7eaf92438959b7a33e99",
+    "EA_unified.py": "59fcb4ada6882cd9418d8ab51c16ac3d935e4dc861f90dd912f4549aae4b1c75",
+    "common.py": "ce33948772272f4ef5c6075dc499b6d648cba722628274b061ec686b79e36782",
+    "utils.py": "21fd55a7652b7e30d61d3797199decb2d130bfd808ac2eb77335768badd81a5d",
+    "place_db.py": "815cb27c6efed27426ef85a5d2cfbf697bc824e9db3fc931bd41d445f0965fd0",
+    "llm_adapters.py": "83fd106ff2a3c4f2fdcb8a103dc322c6e87fe0c5b1cee06e7c38bbda2c2caf37",
+    "run_strategy_from_population.py": "66dd4786b212a1434e46231f1f1fb4c004ce9b207703db0e61e1b6f0bd1dd104",
+    "visualize_evolution.py": "c8eb106eab26380ca726a70bb6d69d3e45b571febc5a5ca50fef037f29594c0f",
+    "llm_search.py": "feb9bfe6d95d8d469a16f58abfba059b71886584de57c08b305d65b131431ae6"
+  }
+}

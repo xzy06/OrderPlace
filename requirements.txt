@@ -1,0 +1,6 @@
+# Core runtime and plotting; Python 3.10+.
+# These ranges are compatibility constraints, not a reproduction lockfile.
+numpy>=1.26,<2
+scipy>=1.11,<2
+opencv-python-headless>=4.8,<4.12
+matplotlib>=3.8,<4

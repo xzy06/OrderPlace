@@ -1,0 +1,36 @@
+# Python and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+# Credentials (the template is safe to track)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Local data, dependencies, caches and generated experiments
+/data/
+/benchmark/
+/external/
+.cache/
+*.pkl
+*.pickle
+*.log
+/evolution_results/
+/Supplementary_experiments_result/
+/result/
+/results/
+/outputs/
+llm_search_results_*.json
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

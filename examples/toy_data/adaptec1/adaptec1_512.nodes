@@ -1,0 +1,8 @@
+UCLA nodes 1.0
+# Synthetic four-macro fixture, not the Adaptec1 benchmark.
+NumNodes : 4
+NumTerminals : 4
+ o1 72 72 terminal
+ o2 144 72 terminal
+ o3 72 144 terminal
+ o4 144 144 terminal

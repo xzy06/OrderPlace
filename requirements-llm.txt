@@ -1,0 +1,5 @@
+-r requirements.txt
+# Install only when using external LLM services.
+openai>=1.0,<3
+anthropic>=0.25,<1
+requests>=2.31,<3
