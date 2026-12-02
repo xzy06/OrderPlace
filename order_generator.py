@@ -63,6 +63,8 @@ class PlacementContext:
     # ========== 预计算信息 (可选，用于加速) ==========
     connectivity: Dict = field(default_factory=dict)  # {(node_i, node_j): [net_ids]}
     node_nets: Dict = field(default_factory=dict)     # {node_id: [net_ids]}
+    build_pair_connectivity: bool = True
+    placed_net_counts: Optional[Dict] = None
     
     def __post_init__(self):
         """初始化后处理"""
@@ -83,6 +85,9 @@ class PlacementContext:
                     self.node_nets[node_id] = []
                 self.node_nets[node_id].append(net_id)
             
+            if not self.build_pair_connectivity:
+                continue
+
             for i, node_i in enumerate(nodes_in_net):
                 for node_j in nodes_in_net[i+1:]:
                     pair = tuple(sorted([node_i, node_j]))
@@ -728,7 +733,10 @@ class EntropyOrder(DynamicOrderGenerator):
         
         for net_id in ctx.node_nets.get(node_id, []):
             nodes_in_net = ctx.net_info[net_id]["nodes"].keys()
-            placed_in_net = sum(1 for n in nodes_in_net if n in ctx.placed_macros)
+            if ctx.placed_net_counts is None:
+                placed_in_net = sum(1 for n in nodes_in_net if n in ctx.placed_macros)
+            else:
+                placed_in_net = ctx.placed_net_counts.get(net_id, 0)
             unplaced_in_net = len(nodes_in_net) - placed_in_net - 1
             
             if placed_in_net > 0:
@@ -1188,7 +1196,8 @@ def select_next_macro(ctx: PlacementContext, method: str = "spring_potential") -
 
 def create_context_from_placedb(placedb, grid_num: int, grid_size: GridSize,
                                  placed_macros: Dict = None,
-                                 hpwl_info: Dict = None) -> PlacementContext:
+                                 hpwl_info: Dict = None, *,
+                                 build_pair_connectivity: bool = True) -> PlacementContext:
     """
     从PlaceDB创建PlacementContext
     
@@ -1200,7 +1209,8 @@ def create_context_from_placedb(placedb, grid_num: int, grid_size: GridSize,
         grid_num=grid_num,
         grid_size=grid_size,
         placed_macros=placed_macros or {},
-        hpwl_info=hpwl_info or {}
+        hpwl_info=hpwl_info or {},
+        build_pair_connectivity=build_pair_connectivity,
     )
 
 

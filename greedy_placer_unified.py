@@ -13,8 +13,8 @@
 from paths import add_path_arguments, configure_paths
 
 import math
+import cv2
 import numpy as np
-from scipy.spatial import distance
 import time
 from typing import Dict, List, Tuple, Optional
 
@@ -31,6 +31,8 @@ from common import (
 from utils import cal_hpwl, _compute_macro_features
 
 from order_generator import (
+    EntropyOrder,
+    NetAreaDescOrder,
     PlacementContext, 
     OrderGenerator, 
     OrderGeneratorRegistry,
@@ -64,19 +66,52 @@ def greedy_placer_unified(
         placement_order: 实际放置顺序
     """
     # 创建上下文
-    ctx = create_context_from_placedb(placedb, grid_num, grid_size)
+    fixed_net_area_order = type(order_generator) is NetAreaDescOrder
+    counts_only = type(order_generator) is EntropyOrder
+    ctx = create_context_from_placedb(
+        placedb, grid_num, grid_size,
+        build_pair_connectivity=not (fixed_net_area_order or counts_only),
+    )
+    if counts_only:
+        ctx.placed_net_counts = {}
+    if fixed_net_area_order:
+        fixed_order = iter(order_generator.generate_order(ctx))
     grid_size_x, grid_size_y = split_grid_size(grid_size)
     
     placed_macros = {}
     hpwl_info_for_each_net = {}
-    hpwl = 0
     placement_order = []
+    occupied = np.zeros((grid_num, grid_num), dtype=np.uint8)
+    axis_x = np.arange(grid_num) * grid_size_x
+    axis_y = np.arange(grid_num) * grid_size_y
+    pins_by_macro = {name: {} for name in placedb.node_info}
+    for net_id, net_data in placedb.net_info.items():
+        for name, pin in net_data["nodes"].items():
+            if name in pins_by_macro:
+                pins_by_macro[name][net_id] = pin
+
+    # Half-unit offsets on integer grids allow exact separable accumulation.
+    # Retain the original addition order for datasets with fractional geometry.
+    separable = (
+        grid_size_x.is_integer() and grid_size_y.is_integer()
+        and all(
+            float(placedb.node_info[name][dimension]).is_integer()
+            for name in pins_by_macro for dimension in ("x", "y")
+        )
+        and all(
+            (2.0 * pin[offset]).is_integer()
+            for pins in pins_by_macro.values() for pin in pins.values()
+            for offset in ("x_offset", "y_offset")
+        )
+    )
     
     time_start = time.time()
     
     while ctx.remaining_macros:
         # 使用生成器选择下一个macro
-        if order_generator.is_static and not placement_order:
+        if fixed_net_area_order:
+            node_id = next(fixed_order)
+        elif order_generator.is_static and not placement_order:
             # 静态方法：一次生成完整顺序
             full_order = order_generator.generate_order(ctx)
             node_id = full_order[0] if full_order else None
@@ -110,74 +145,61 @@ def greedy_placer_unified(
         placedb.node_info[node_id]["scaled_x"] = scaled_x
         placedb.node_info[node_id]["scaled_y"] = scaled_y
         
-        # 位置mask
-        position_mask = np.ones((grid_num, grid_num)) * my_inf
-        position_mask[:grid_num - scaled_x + 1, :grid_num - scaled_y + 1] = 1
-        
-        # 排除已放置macros
-        for key1 in placed_macros.keys():
-            bottom_left_x = max(0, placed_macros[key1]["loc_x"] - scaled_x + 1)
-            bottom_left_y = max(0, placed_macros[key1]["loc_y"] - scaled_y + 1)
-            top_right_x = min(grid_num, placed_macros[key1]["loc_x"] + placed_macros[key1]["scaled_x"])
-            top_right_y = min(grid_num, placed_macros[key1]["loc_y"] + placed_macros[key1]["scaled_y"])
-            position_mask[int(bottom_left_x):int(top_right_x), 
-                         int(bottom_left_y):int(top_right_y)] = my_inf
-        
-        loc_x_ls = np.where(position_mask == 1)[0]
-        
-        if len(loc_x_ls) == 0:
+        if scaled_x > grid_num or scaled_y > grid_num:
+            return {}, my_inf, []
+        # Four integral-image lookups test an entire candidate footprint.
+        integral = cv2.integral(occupied, sdepth=cv2.CV_32S)
+        valid = (
+            integral[scaled_x:, scaled_y:]
+            - integral[:-scaled_x, scaled_y:]
+            - integral[scaled_x:, :-scaled_y]
+            + integral[:-scaled_x, :-scaled_y]
+        ) == 0
+        if not valid.any():
             if verbose:
                 print(f"no_legal_place for {node_id}")
             return {}, my_inf, []
-        
-        # Wire mask
-        wire_mask = np.ones((grid_num, grid_num)) * 0.1
-        net_ls = {net_id: placedb.net_info[net_id] 
-                  for net_id in placedb.net_info.keys() 
-                  if node_id in placedb.net_info[net_id]["nodes"]}
-        
-        for net_id in net_ls.keys():
-            if net_id in hpwl_info_for_each_net:
-                x_offset = net_ls[net_id]["nodes"][node_id]["x_offset"] + 0.5 * x
-                y_offset = net_ls[net_id]["nodes"][node_id]["y_offset"] + 0.5 * y
-                for col in range(grid_num):
-                    x_co = col * grid_size_x + x_offset
-                    y_co = col * grid_size_y + y_offset
-                    if x_co < hpwl_info_for_each_net[net_id]["x_min"]:
-                        wire_mask[col, :] += hpwl_info_for_each_net[net_id]["x_min"] - x_co
-                    elif x_co > hpwl_info_for_each_net[net_id]["x_max"]:
-                        wire_mask[col, :] += x_co - hpwl_info_for_each_net[net_id]["x_max"]
-                    if y_co < hpwl_info_for_each_net[net_id]["y_min"]:
-                        wire_mask[:, col] += hpwl_info_for_each_net[net_id]["y_min"] - y_co
-                    elif y_co > hpwl_info_for_each_net[net_id]["y_max"]:
-                        wire_mask[:, col] += y_co - hpwl_info_for_each_net[net_id]["y_max"]
-        
-        wire_mask = np.multiply(wire_mask, position_mask)
-        min_ele = np.min(wire_mask)
-        
-        # 选择最接近初始位置的最优位置
-        chosen_loc_x = list(np.where(wire_mask == min_ele)[0])
-        chosen_loc_y = list(np.where(wire_mask == min_ele)[1])
-        chosen_coor = list(zip(chosen_loc_x, chosen_loc_y))
-        
-        tup_order = []
-        for tup in chosen_coor:
-            tup_order.append(distance.euclidean(
-                tup, (place_record[node_id]["loc_x"], place_record[node_id]["loc_y"])
-            ))
-        chosen_coor = list(zip(chosen_coor, tup_order))
-        chosen_coor.sort(key=lambda x: x[1])
-        
-        chosen_loc_x = chosen_coor[0][0][0]
-        chosen_loc_y = chosen_coor[0][0][1]
-        best_hpwl = min_ele
-        
+
+        pins = pins_by_macro[node_id]
+        nx, ny = valid.shape
+        if separable:
+            cost_x, cost_y = np.zeros(nx), np.zeros(ny)
+        else:
+            cost = np.full((nx, ny), 0.1)
+        for net_id, pin in pins.items():
+            if net_id not in hpwl_info_for_each_net:
+                continue
+            bounds = hpwl_info_for_each_net[net_id]
+            pin_x = axis_x[:nx] + (pin["x_offset"] + 0.5 * x)
+            pin_y = axis_y[:ny] + (pin["y_offset"] + 0.5 * y)
+            dx = np.maximum(np.maximum(bounds["x_min"] - pin_x, pin_x - bounds["x_max"]), 0)
+            dy = np.maximum(np.maximum(bounds["y_min"] - pin_y, pin_y - bounds["y_max"]), 0)
+            if separable:
+                cost_x += dx
+                cost_y += dy
+            else:
+                cost += dx[:, None]
+                cost += dy[None, :]
+        if separable:
+            cost = cost_x[:, None] + cost_y[None, :]
+        cost[~valid] = np.inf
+
+        # Squared distances retain the guide tie-break and row-major tie order.
+        xs, ys = np.where(cost == cost.min())
+        guide_x = place_record[node_id]["loc_x"]
+        guide_y = place_record[node_id]["loc_y"]
+        closest = np.argmin((xs - guide_x) ** 2 + (ys - guide_y) ** 2)
+        chosen_loc_x, chosen_loc_y = xs[closest], ys[closest]
+        occupied[chosen_loc_x:chosen_loc_x + scaled_x, chosen_loc_y:chosen_loc_y + scaled_y] = 1
+
         # 更新HPWL信息
         center_loc_x, center_loc_y = grid_cell_center(chosen_loc_x, chosen_loc_y, x, y, grid_size)
         
-        for net_id in net_ls.keys():
-            x_offset = net_ls[net_id]["nodes"][node_id]["x_offset"]
-            y_offset = net_ls[net_id]["nodes"][node_id]["y_offset"]
+        for net_id, pin in pins.items():
+            if counts_only:
+                ctx.placed_net_counts[net_id] = ctx.placed_net_counts.get(net_id, 0) + 1
+            x_offset = pin["x_offset"]
+            y_offset = pin["y_offset"]
             if net_id not in hpwl_info_for_each_net:
                 hpwl_info_for_each_net[net_id] = {
                     "x_max": center_loc_x + x_offset,
@@ -195,7 +217,6 @@ def greedy_placer_unified(
                 elif hpwl_info_for_each_net[net_id]["y_min"] > center_loc_y + y_offset:
                     hpwl_info_for_each_net[net_id]["y_min"] = center_loc_y + y_offset
         
-        hpwl += best_hpwl
         bottom_left_x, bottom_left_y = grid_cell_bottom_left(chosen_loc_x, chosen_loc_y, grid_size, 452, 452)
         placed_macros[node_id] = {
             "scaled_x": scaled_x, "scaled_y": scaled_y,
