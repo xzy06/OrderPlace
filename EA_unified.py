@@ -89,7 +89,7 @@ def run_ea_unified(
     curve_path = os.path.join(curve_dir, f"{dataset}_seed_{seed}_{order_generator_name}.csv")
     placement_path = os.path.join(placement_dir, f"{dataset}_seed_{seed}_{order_generator_name}.csv")
     
-    curve_file = open(curve_path, "a+")
+    curve_file = open(curve_path, "a+", newline="")
     curve_writer = csv.writer(curve_file)
     
     if verbose:
