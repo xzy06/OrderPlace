@@ -102,16 +102,17 @@ def read_rows(path):
     return json.loads(path.read_text()) if path.exists() else []
 
 
-def publish_batch(pool, proposals, rows, path, seed, label):
+def publish_batch(pool, proposals, rows, path, seed, label, evaluate=short_evaluation):
     start = perf_counter()
-    results = pool.map(short_evaluation, [(np.asarray(row["order"]), seed) for row in proposals])
+    results = pool.map(evaluate, [(np.asarray(row["order"]), seed) for row in proposals])
     rows.extend(dict(proposal, **result) for proposal, result in zip(proposals, results, strict=True))
     write_json(path, rows)
     best = min((row["score"] for row in rows if row["score"] is not None), default=None)
     print(label, len(rows), "best", best, "batch_s", round(perf_counter()-start, 1), flush=True)
 
 
-def weight_search(pool, path, rows, budget, seed, experiment_seed, method, model_features, batch_size):
+def weight_search(pool, path, rows, budget, seed, experiment_seed, method, model_features, batch_size,
+                  evaluate=short_evaluation):
     stat, conn = model_features
     seen = {tuple(row["order"]) for row in rows}
     while len(rows) < budget:
@@ -147,7 +148,7 @@ def weight_search(pool, path, rows, budget, seed, experiment_seed, method, model
             if method == "bayes":
                 d2 = np.square(options - weight).sum(axis=1)
                 ei *= 1 - np.exp(-d2/0.04)
-        publish_batch(pool, probes, rows, path, seed, method)
+        publish_batch(pool, probes, rows, path, seed, method, evaluate)
 
 
 def ea_population(rows):
