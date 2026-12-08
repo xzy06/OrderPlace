@@ -177,8 +177,27 @@ def observation(row, n, budget, reference, stagnant):
                 image=row["image"])
 
 
-def ppo_search(args,pool,common,features,image):
-    label="cnn_ppo" if image else "scalar_ppo"
+def order_netlist_features(order, edges):
+    left, right, strength = edges
+    rank = np.empty(len(order), dtype=int)
+    rank[order] = np.arange(len(order))
+    split = int(0.2 * len(order))
+    front_left, front_right = rank[left] < split, rank[right] < split
+    spans = np.abs(rank[left] - rank[right]) / max(len(order) - 1, 1)
+    return [
+        float(strength[front_left & front_right].sum()),
+        float(strength[~(front_left | front_right)].sum()),
+        float(strength[front_left ^ front_right].sum()),
+        float(strength @ spans),
+    ]
+
+
+def quality_reward(score, reference):
+    return -1.0 if score is None else (reference - score) / (reference + score)
+
+
+def ppo_search(args,pool,common,features,image,*,observation_mode="legacy"):
+    label = ("cnn_ppo" if image else "scalar_ppo") if observation_mode == "legacy" else observation_mode
     root=args.output/label
     root.mkdir(exist_ok=True)
     path=root/"progress.json"
@@ -193,14 +212,37 @@ def ppo_search(args,pool,common,features,image):
     assert rows[:WARM]==common
     if len(rows)>=args.budget: return rows
     seen={tuple(r["order"]) for r in rows}
-    reference=best(common)
+    legacy = observation_mode == "legacy"
+    if legacy:
+        reference = best(common)
+    else:
+        reference = float(np.median([row["score"] for row in common if row["score"] is not None]))
+    edges = None
+    if observation_mode == "netlist":
+        connections = features[1]
+        left, right = np.nonzero(np.triu(connections, k=1))
+        strength = connections[left, right]
+        edges = (left, right, strength / strength.sum())
+
+    def observe(row, stagnant):
+        if legacy:
+            return observation(row, len(rows), args.budget, reference, stagnant)
+        scalars = [*row["weights"], row["score"] / reference]
+        if edges is not None:
+            scalars.extend(order_netlist_features(row["order"], edges))
+        return dict(scalars=scalars)
+
     checkpoint=root/f"policy_{state['updates']:04d}.pt"
     if state["updates"] and not checkpoint.exists():
         raise RuntimeError(f"Missing {checkpoint}")
     command=[str(args.torch_python),"-u",str(Path(__file__).with_name("weight_cnn_ppo_policy.py")),
              "--seed",str(args.seed),"--checkpoint",str(checkpoint),
              "--weight-count",str(args.weight_count)]
-    if image: command.append("--image")
+    if image:
+        command.append("--image")
+    if not legacy:
+        command.extend(("--scalar-count", str(args.weight_count + 1 + (4 if edges is not None else 0)),
+                        "--device", "cpu"))
     with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as process:
         print("POLICY",label,json.loads(process.stdout.readline()),flush=True)
         stalled=0
@@ -210,8 +252,8 @@ def ppo_search(args,pool,common,features,image):
             rollout=[]
             for _ in range(HORIZON):
                 if len(rows)>=args.budget: break
-                states=[observation(r,len(rows),args.budget,reference,s)
-                        for r,s in zip(state["parents"],state["stagnant"],strict=True)]
+                states = [observe(row, stagnant) for row, stagnant in
+                          zip(state["parents"], state["stagnant"], strict=True)]
                 reply=request(process,"sample",states=states)
                 chosen=[]
                 active=[1]*LANES
@@ -228,13 +270,16 @@ def ppo_search(args,pool,common,features,image):
                         continue
                     seen.add(tuple(order))
                     chosen.append(dict(order=order,weights=weights.tolist(),lane=i,parent_score=parent["score"]))
-                scores=score_batch(pool,chosen,args.inner_seed,root,len(rows))
-                rewards=[0.]*LANES
+                scores=score_batch(pool,chosen,args.inner_seed,root if legacy else None,len(rows))
+                rewards = [0.0 if legacy else -1.0] * LANES
                 for child in scores:
                     lane=child["lane"]
                     prev=state["parents"][lane]
+                    if not legacy:
+                        rewards[lane] = quality_reward(child["score"], reference)
                     if child["score"] is not None and child["score"]<prev["score"]:
-                        rewards[lane]=100*(prev["score"]-child["score"])/reference
+                        if legacy:
+                            rewards[lane]=100*(prev["score"]-child["score"])/reference
                         state["parents"][lane]=child
                         state["stagnant"][lane]=0
                     else:
